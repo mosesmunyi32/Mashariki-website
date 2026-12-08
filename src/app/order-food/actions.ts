@@ -114,16 +114,25 @@ export async function lookupFoodOrder(
       email: form.get("email"),
     });
     const booking = await db.booking.findFirst({
-      where: { reference: input.reference, email: input.email, type: "FOOD" },
-      select: { id: true, reference: true },
+      where: {
+        reference: input.reference,
+        email: input.email,
+        type: { in: ["FOOD", "ROOM"] },
+      },
+      select: { id: true, reference: true, type: true },
     });
     if (!booking)
       return {
         error:
-          "We couldn’t find that order. Please check the reference and email address.",
+          "We couldn’t find that booking. Please check the reference and email address.",
       };
     await authorizeOrder(booking.id);
-    return { redirectUrl: `/delivery/orders/${booking.reference}` };
+    return {
+      redirectUrl:
+        booking.type === "ROOM"
+          ? `/booking/room/${booking.reference}`
+          : `/delivery/orders/${booking.reference}`,
+    };
   } catch {
     return {
       error:

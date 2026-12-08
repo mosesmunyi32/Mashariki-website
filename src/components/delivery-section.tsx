@@ -21,7 +21,7 @@ export async function DeliverySection() {
           </h2>
           <p>
             Enjoy your favourites at home, at the office, or wherever you
-            choose. Order food online and pay securely by card.
+            choose. Order food online and pay securely.
           </p>
           <Link href="/order-food" className="button">
             Order food online <span aria-hidden="true">↗</span>

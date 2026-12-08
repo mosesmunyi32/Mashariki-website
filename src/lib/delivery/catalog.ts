@@ -2,7 +2,6 @@ import { db } from "@/lib/db";
 import {
   defaultDeliveryConfig,
   runtimeDeliveryConfig,
-  usdPrice,
   formatUsd,
 } from "./config";
 export async function getDeliveryCatalog() {
@@ -22,7 +21,7 @@ export async function getDeliveryCatalog() {
       id: category.id,
       name: category.name,
       items: category.items.map((item) => {
-        const price = usdPrice(item.price, item.priceUsd, config);
+        const price = item.price > 0 ? item.price : null;
         return {
           id: item.id,
           name: item.name,

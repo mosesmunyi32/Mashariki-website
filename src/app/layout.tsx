@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { Header } from "@/components/header";
+import { PublicOnly } from "@/components/public-only";
 import { Footer } from "@/components/footer";
 import { getCatalog } from "@/lib/catalog";
 import "./globals.css";
+import "./admin.css";
 const serif = localFont({
   src: [
     {
@@ -63,23 +65,32 @@ export default async function RootLayout({
       {/* Browser extensions (e.g. ones that inject `ud-body-normal`) add
           attributes to <body> before React hydrates; suppress that one-level
           attribute mismatch only. Children are still checked. */}
-      <body className={`${serif.variable} ${sans.variable}`} suppressHydrationWarning>
+      <body
+        className={`${serif.variable} ${sans.variable}`}
+        suppressHydrationWarning
+      >
         <a href="#main-content" className="skip-link">
           Skip to content
         </a>
-        <Header />
+        <PublicOnly>
+          <Header />
+        </PublicOnly>
         {children}
-        <Footer />
+        <PublicOnly>
+          <Footer />
+        </PublicOnly>
         {business.whatsapp && (
-          <a
-            className="whatsapp"
-            href={`https://wa.me/${business.whatsapp.replace(/\D/g, "")}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Chat with Mashariki Pavilion on WhatsApp"
-          >
-            WhatsApp ↗
-          </a>
+          <PublicOnly>
+            <a
+              className="whatsapp"
+              href={`https://wa.me/${business.whatsapp.replace(/\D/g, "")}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Chat with Mashariki Pavilion on WhatsApp"
+            >
+              WhatsApp ↗
+            </a>
+          </PublicOnly>
         )}
       </body>
     </html>

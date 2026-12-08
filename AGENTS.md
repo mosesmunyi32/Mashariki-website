@@ -36,3 +36,17 @@ All items in SPEC §14 are delivered, and every check in SPEC §16 would pass.
 ## Owner update — 2026-11-05
 
 Food ordering/delivery is authorized and governed by SPEC §18. Paystack is the primary card provider; KCB Cybersource links are a future adapter after onboarding. Keep all Paystack HTTP calls in `src/lib/paystack/`. Delivery is USD 2 per order within Ruai, Utawala, Nairobi, and Ruiru. Keep KES source prices intact; use approved USD prices or a recorded rate for real charges. Mock/demo prices must never enable live charges. Preserve shared transactional `applyPaymentStatus` and provider identity on payments.
+
+## Owner update — 2026-12-08
+
+Supersedes the KES rule above: **all prices and charges are USD** (integer cents). Existing KES prices were converted at the owner-approved 133 KES = 1 USD (migration `202612080001_usd_pricing`); staff now set USD prices in `/admin`. Pesapal is the default provider for rooms and food (Paystack switchable for food via `PAYMENT_PROVIDER`). Keep all Pesapal HTTP calls in `src/lib/pesapal/`, all booking state changes (including staff actions) in `src/lib/booking/`, and guard every admin page and server action with `requireAdmin()` (ADMIN-only operations re-checked in services). Live USD charging requires `PESAPAL_USD_ENABLED=true`. Non-3DS ("2D") card acceptance is a Pesapal merchant-account setting, not an app setting.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

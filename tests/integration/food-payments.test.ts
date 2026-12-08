@@ -77,6 +77,7 @@ beforeAll(async () => {
   }
   process.env.DATABASE_URL = url;
   process.env.PAYSTACK_MODE = "mock";
+  process.env.PAYMENT_PROVIDER = "paystack";
   process.env.ADMIN_NOTIFY_EMAILS = "staff@example.com";
   delete process.env.PAYSTACK_WEBHOOK_SECRET;
   execFileSync(
@@ -95,7 +96,6 @@ beforeAll(async () => {
     currency: "USD",
     deliveryFee: 200,
     minimumOrder: 0,
-    kesPerUsdHundredths: null,
   };
   await db.setting.upsert({
     where: { key: "delivery" },
@@ -111,8 +111,7 @@ beforeAll(async () => {
       categoryId,
       name: "Test meal",
       description: "Test fixture",
-      price: 150000,
-      priceUsd: 1200,
+      price: 1200,
     },
   });
   itemId = item.id;

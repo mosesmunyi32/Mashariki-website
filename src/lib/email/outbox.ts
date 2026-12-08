@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { db } from "../db";
 import { logger } from "../logger";
 import type { Prisma } from "../../generated/prisma/client";
+import { isLiveMessaging } from "../payments/config";
 export function escapeHtml(value: string) {
   return value.replace(
     /[&<>"']/g,
@@ -17,12 +18,12 @@ export async function queueEmail(
   to: string[],
   subject: string,
   text: string,
+  testOnly = !isLiveMessaging(),
 ) {
   if (!to.length) return;
-  const testOnly = process.env.PAYSTACK_MODE !== "live";
   if (testOnly) {
     subject = `[TEST] ${subject}`;
-    text = `TEST MESSAGE — no real payment or food delivery.\n\n${text}`;
+    text = `TEST MESSAGE — no real payment, booking, or delivery.\n\n${text}`;
   }
   await tx.emailOutbox.upsert({
     where: { deduplicationKey: key },
@@ -57,9 +58,8 @@ export async function sendOutboxBatch() {
     connectionTimeout: 10000,
     socketTimeout: 15000,
   });
-  const allowTestMail =
-    process.env.PAYSTACK_MODE !== "live" &&
-    process.env.SMTP_SEND_TEST_EMAILS === "true";
+  // Test-only messages are flagged per payment environment when queued.
+  const allowTestMail = process.env.SMTP_SEND_TEST_EMAILS === "true";
   for (let index = 0; index < 20; index++) {
     const message = await db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<

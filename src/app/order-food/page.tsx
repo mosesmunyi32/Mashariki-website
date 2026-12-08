@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { foodProvider, providerEnvironment } from "@/lib/payments/config";
 import { FoodOrderForm } from "@/components/food-order-form";
 import { getDeliveryCatalog } from "@/lib/delivery/catalog";
 import { deliveryAreas, formatUsd } from "@/lib/delivery/config";
 export const metadata: Metadata = {
   title: "Order Food Online | Delivery in Ruai, Utawala, Nairobi & Ruiru",
   description:
-    "Order food from Mashariki Pavilion for delivery to your chosen address in Ruai, Utawala, Nairobi, or Ruiru. USD 2 delivery per order. Pay securely by card.",
+    "Order food from Mashariki Pavilion for delivery to your chosen address in Ruai, Utawala, Nairobi, or Ruiru. USD 2 delivery per order. Pay securely online.",
 };
 export default async function OrderFoodPage() {
   const { categories, config } = await getDeliveryCatalog();
-  const mock = (process.env.PAYSTACK_MODE ?? "mock") === "mock";
+  const provider = foodProvider();
+  const mock = providerEnvironment(provider) === "MOCK";
   return (
     <main id="main-content" className="food-order-page">
       <section className="food-order-intro">
@@ -36,7 +38,11 @@ export default async function OrderFoodPage() {
           </ul>
           <div className="food-order-benefits">
             <span>{formatUsd(config.deliveryFee)} delivery per order</span>
-            <span>Secure card checkout</span>
+            <span>
+              {provider === "PESAPAL"
+                ? "Secure checkout with Pesapal"
+                : "Secure card checkout"}
+            </span>
             <Link href="/booking/manage">Track a food order ↗</Link>
           </div>
         </div>
@@ -44,9 +50,8 @@ export default async function OrderFoodPage() {
       <div className="container food-order-content">
         {mock && (
           <p className="preview-notice" role="note">
-            <strong>Demo checkout.</strong> Food prices are illustrative. No
-            real payment is taken and no food will be delivered. The USD 2
-            delivery fee is the owner’s confirmed rate.
+            <strong>Demo checkout.</strong> No real payment is taken and no food
+            will be delivered.
           </p>
         )}
         {!categories.some((category) =>
@@ -58,6 +63,7 @@ export default async function OrderFoodPage() {
           </p>
         )}
         <FoodOrderForm
+          provider={provider}
           categories={categories}
           checkoutKey={randomUUID()}
           deliveryLabel={formatUsd(config.deliveryFee)}

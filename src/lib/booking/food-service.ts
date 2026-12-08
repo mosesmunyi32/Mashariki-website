@@ -11,14 +11,9 @@ import {
   defaultDeliveryConfig,
   runtimeDeliveryConfig,
 } from "../delivery/config";
-import { getCardGateway } from "../payments/gateway";
-import { publicBaseUrl } from "../payments/types";
-import {
-  assertLiveCheckoutReady,
-  PaystackError,
-  paymentEnvironment,
-} from "../paystack/client";
-import { applyPaymentStatus } from "./apply-payment-status";
+import { foodProvider, paymentEnvironment } from "../payments/config";
+import { assertFoodCheckoutReady } from "../payments/readiness";
+import { refreshPayment, startPayment } from "./payment-service";
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export function foodReference() {
   return `MPF-${Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("")}`;
@@ -50,7 +45,7 @@ export async function createFoodOrder(
   authorizedIds: string[] = [],
 ) {
   const parsed = foodInputSchema.parse(input);
-  assertLiveCheckoutReady();
+  assertFoodCheckoutReady();
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
@@ -115,7 +110,6 @@ export async function createFoodOrder(
                 address: parsed.address,
                 landmark: parsed.landmark,
                 deliveryFee: quote.deliveryFee,
-                kesPerUsdHundredths: quote.kesPerUsdHundredths,
                 items: quote.lines,
               },
             },
@@ -146,97 +140,21 @@ export async function createFoodOrder(
   throw new DeliveryError("Please start a new order.");
 }
 export async function refreshFoodPayment(id: string) {
-  const payment = await db.payment.findUniqueOrThrow({ where: { id } });
-  if (payment.environment !== paymentEnvironment())
-    throw new DeliveryError("This payment belongs to a different environment.");
-  return applyPaymentStatus(
-    payment.id,
-    await getCardGateway(payment.provider).verify(payment.merchantReference),
-  );
+  return refreshPayment(id);
 }
 export async function startFoodPayment(bookingId: string) {
-  const result = await db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM booking WHERE id = ${bookingId} FOR UPDATE`;
-    const booking = await tx.booking.findUniqueOrThrow({
-      where: { id: bookingId },
-      include: {
-        foodDelivery: true,
-        payments: { orderBy: { createdAt: "desc" } },
-      },
-    });
-    if (
-      booking.type !== "FOOD" ||
-      booking.status !== "PENDING_PAYMENT" ||
-      !booking.holdExpiresAt ||
-      booking.holdExpiresAt <= new Date()
-    )
-      throw new DeliveryError(
-        "This checkout is no longer available. Check your order status or start a new order.",
-      );
-    if (booking.foodDelivery?.environment !== paymentEnvironment())
-      throw new DeliveryError(
-        "A test order cannot be paid in a different environment. Please start a new order.",
-      );
-    const pending = booking.payments.find((payment) =>
-      ["INITIATED", "PENDING"].includes(payment.status),
-    );
-    if (pending) {
-      if (!pending.redirectUrl)
-        throw new DeliveryError(
-          "Your payment is being checked. Please refresh your order shortly.",
-        );
-      return { booking, payment: pending, existing: true };
-    }
-    const payment = await tx.payment.create({
-      data: {
-        bookingId,
-        merchantReference: `${booking.reference}-${booking.payments.length + 1}`,
-        purpose: "FULL",
-        provider: "PAYSTACK",
-        environment: paymentEnvironment(),
-        amount: booking.total,
-        currency: "USD",
-      },
-    });
-    return { booking, payment, existing: false };
-  });
-  if (result.existing) return result.payment.redirectUrl!;
-  try {
-    const gateway = getCardGateway("PAYSTACK");
-    const response = await gateway.initialize({
-      reference: result.payment.merchantReference,
-      email: result.booking.email,
-      amount: result.payment.amount,
-      currency: "USD",
-      callbackUrl: `${publicBaseUrl()}/payment/callback`,
-      cancelUrl: `${publicBaseUrl()}/payment/cancelled?ref=${result.booking.reference}`,
-    });
-    await applyPaymentStatus(
-      result.payment.id,
-      {
-        provider: "PAYSTACK",
-        reference: result.payment.merchantReference,
-        status: "PENDING",
-        amount: result.payment.amount,
-        currency: "USD",
-      },
-      { redirectUrl: response.redirectUrl },
-    );
-    return response.redirectUrl;
-  } catch (error) {
-    if (error instanceof PaystackError && error.definite)
-      await applyPaymentStatus(result.payment.id, {
-        provider: "PAYSTACK",
-        reference: result.payment.merchantReference,
-        status: "FAILED",
-        amount: result.payment.amount,
-        currency: "USD",
-        description: "Payment initialization failed.",
-      });
-    throw new DeliveryError(
+  return startPayment(bookingId, {
+    type: "FOOD",
+    provider: foodProvider(),
+    description: (reference) =>
+      `Mashariki Pavilion food delivery (${reference})`,
+    unavailable:
+      "This checkout is no longer available. Check your order status or start a new order.",
+    environmentMismatch:
+      "A test order cannot be paid in a different environment. Please start a new order.",
+    failed:
       "Payment could not be started. Your order is saved; open it below to retry or check its status.",
-    );
-  }
+  });
 }
 export async function expireFoodOrder(id: string) {
   return db.$transaction(async (tx) => {

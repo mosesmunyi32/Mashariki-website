@@ -1,41 +1,47 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { assertMockPayments } from "@/lib/paystack/mock";
+import { isMockProvider } from "@/lib/payments/config";
 import { db } from "@/lib/db";
-import { formatUsd } from "@/lib/delivery/config";
+import { formatMoney } from "@/lib/booking/money";
 import { completeMockPayment } from "./actions";
-export const metadata = { title: "Demo card payment" };
+export const metadata = {
+  title: "Demo payment",
+  robots: { index: false, follow: false },
+};
 export default async function MockCheckout({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
-  try {
-    assertMockPayments();
-  } catch {
-    notFound();
-  }
   const parsed = z.uuid().safeParse((await params).token);
   if (!parsed.success) notFound();
   const mock = await db.mockCardPayment.findUnique({
     where: { token: parsed.data },
   });
   if (!mock) notFound();
+  const payment = await db.payment.findUnique({
+    where: { merchantReference: mock.reference },
+  });
+  if (!payment || !isMockProvider(payment.provider)) notFound();
+  const pesapal = payment.provider === "PESAPAL";
   return (
     <main id="main-content" className="payment-demo container">
       <div className="checkout-panel">
         <span className="eyebrow">TEST ENVIRONMENT</span>
-        <h1>Demo card checkout</h1>
+        <h1>{pesapal ? "Demo Pesapal checkout" : "Demo card checkout"}</h1>
         <p>
-          This simulates Paystack. No real payment will be taken and no food
-          will be delivered. Do not enter card details here.
+          This simulates {pesapal ? "Pesapal (M-Pesa or card)" : "Paystack"}. No
+          real payment will be taken and nothing will be booked or delivered. Do
+          not enter card or M-Pesa details here.
         </p>
-        <div className="payment-demo-total">{formatUsd(mock.amount)}</div>
+        <div className="payment-demo-total">
+          {formatMoney(mock.amount, mock.currency)}
+        </div>
         <p>Reference: {mock.reference}</p>
         <form action={completeMockPayment}>
           <input type="hidden" name="token" value={mock.token} />
           <button name="outcome" value="pay" className="button">
-            Simulate successful card payment
+            Simulate successful payment
           </button>
           <button name="outcome" value="fail" className="text-link">
             Simulate failed payment

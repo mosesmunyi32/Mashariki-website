@@ -1,16 +1,16 @@
 import "dotenv/config";
 import { db } from "./lib/db";
 import { logger } from "./lib/logger";
-import { reconcileFoodPayments } from "./lib/booking/food-jobs";
+import { reconcilePayments } from "./lib/booking/food-jobs";
 import { sendOutboxBatch } from "./lib/email/outbox";
-// Food payment reconciliation and transactional email delivery use this
-// separate worker. Room/event jobs will be added with their milestones.
+// Payment reconciliation (Pesapal/Paystack), food and room hold expiry, and
+// transactional email delivery run in this separate worker (SPEC §7.8).
 async function heartbeat() {
   try {
     await db.$queryRaw`SELECT 1`;
-    await reconcileFoodPayments();
+    await reconcilePayments();
     await sendOutboxBatch();
-    logger.info("Food payment and email worker cycle completed");
+    logger.info("Payment and email worker cycle completed");
   } catch (error) {
     logger.error({ err: error }, "Worker database check failed");
   }

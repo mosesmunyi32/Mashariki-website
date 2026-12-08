@@ -1,27 +1,15 @@
 import { z } from "zod";
-import type {
-  CardGateway,
-  CheckoutRequest,
-  VerifiedPayment,
+import {
+  PaymentProviderError,
+  type CardGateway,
+  type CheckoutRequest,
+  type PaymentLookup,
+  type VerifiedPayment,
 } from "../payments/types";
-import { publicBaseUrl } from "../payments/types";
+import { paystackMode } from "../payments/config";
 import { mockInitialize, mockVerify } from "./mock";
-export class PaystackError extends Error {
-  constructor(
-    message: string,
-    public readonly definite = false,
-  ) {
-    super(message);
-  }
-}
-export function paystackMode() {
-  const mode = z
-    .enum(["mock", "test", "live"])
-    .parse(process.env.PAYSTACK_MODE ?? "mock");
-  if (mode === "mock" && process.env.NODE_ENV === "production")
-    throw new PaystackError("Mock payments are disabled in production.");
-  return mode;
-}
+export { paystackMode };
+export class PaystackError extends PaymentProviderError {}
 export function paystackSecret() {
   const mode = paystackMode();
   if (mode === "mock") return "mock-paystack-secret-not-for-real-money";
@@ -67,29 +55,11 @@ export function mapPaystackStatus(status: string): VerifiedPayment["status"] {
   if (["reversed", "refunded"].includes(status)) return "REVERSED";
   return "PENDING";
 }
-export function assertLiveCheckoutReady() {
-  if ((process.env.PAYMENT_PROVIDER ?? "paystack") !== "paystack")
-    throw new PaystackError(
-      "The selected payment provider has not been enabled.",
-      true,
-    );
-  const mode = paystackMode();
-  if (
-    mode === "live" &&
-    (process.env.DELIVERY_LIVE_ENABLED !== "true" ||
-      process.env.PAYSTACK_USD_ENABLED !== "true" ||
-      !process.env.SMTP_HOST ||
-      !process.env.ADMIN_NOTIFY_EMAILS)
-  )
-    throw new PaystackError(
-      "Online orders are not open yet. Please contact Mashariki Pavilion.",
-      true,
-    );
-  if (mode !== "mock") paystackSecret();
-}
 export const paystackGateway: CardGateway = {
   async initialize(input: CheckoutRequest) {
-    assertLiveCheckoutReady();
+    if (input.currency !== "USD")
+      throw new PaystackError("Paystack checkout is configured for USD.", true);
+    if (paystackMode() !== "mock") paystackSecret();
     if (paystackMode() === "mock") return mockInitialize(input);
     const result = z
       .object({ authorization_url: z.url(), reference: z.string() })
@@ -113,7 +83,9 @@ export const paystackGateway: CardGateway = {
       throw new PaystackError("Invalid payment provider response.");
     return { reference: result.reference, redirectUrl: url.href };
   },
-  async verify(reference: string): Promise<VerifiedPayment> {
+  async verify({
+    merchantReference: reference,
+  }: PaymentLookup): Promise<VerifiedPayment> {
     if (paystackMode() === "mock") return mockVerify(reference);
     const data = z
       .object({
@@ -136,12 +108,3 @@ export const paystackGateway: CardGateway = {
     };
   },
 };
-export function foodCallbackUrl() {
-  return `${publicBaseUrl()}/payment/callback`;
-}
-
-export function paymentEnvironment() {
-  return ({ mock: "MOCK", test: "TEST", live: "LIVE" } as const)[
-    paystackMode()
-  ];
-}
