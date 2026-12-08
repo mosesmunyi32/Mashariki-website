@@ -94,3 +94,111 @@ The stable final browser run used Webpack development mode. Interactive checkout
 - They appear in the homepage "Inside Mashariki" gallery (`#gallery`), alongside the Unsplash placeholders, which still need replacing before launch.
 - `<body suppressHydrationWarning>` in `src/app/layout.tsx` stops a hydration warning caused by browser extensions that add classes to `<body>` (e.g. `ud-body-normal`).
 - Update (same day): `garden-lounge.jpg` cropped to remove a bystander. Owner photos now also replace stock in the homepage dining section (`dining-hall.jpg`), the lounge banner (`garden-lounge.jpg`), and the "Lounge Private Area" venue (`celebration-terrace.jpg`, in `prisma/seed.ts`). The seed's venue upsert uses `update: {}`, so an existing DB needs `UPDATE venue SET images = ARRAY['/photos/celebration-terrace.jpg'] WHERE slug = 'lounge-private-area';` (done on the local dev DB). Still stock: hero, rooms, Garden Pavilion, Conference Hall.
+
+## Pesapal integration + M3 room booking — 2026-12-08
+
+Owner received Pesapal's API 3.0 integration pack and asked for Pesapal as the **default provider**, with Paystack kept switchable (`PAYMENT_PROVIDER=pesapal|paystack`, default pesapal), plus room booking.
+
+Delivered:
+- `src/lib/pesapal/` (only Pesapal caller): token cache (refresh 30 s early), RegisterIPN/GetIpnList, SubmitOrderRequest, GetTransactionStatus, RefundRequest, CancelOrder, IPN-id resolution (`PESAPAL_IPN_ID` → Setting `pesapal` per env+URL → register on first use), checkout-host validation, redacted logging (path/HTTP/error code only), and a mock (`PESAPAL_ENV=mock`, refused in production) reusing `mock_card_payment`.
+- Shared provider layer: `payments/config.ts` (provider + environment), `payments/readiness.ts` (live launch gates), `booking/payment-service.ts` (`startPayment`, `refreshPayment`, unsubmitted-attempt cleanup). `applyPaymentStatus` now handles FOOD and ROOM, records confirmation code/method/account/tracking id, and only enforces the card channel for Paystack (Pesapal may be M-Pesa).
+- `GET|POST /api/pesapal/ipn`: logs `PaymentNotification`, verifies with GetTransactionStatus, always HTTP 200 with the documented JSON body (`status: 500` only when processing failed).
+- `/payment/callback` accepts Pesapal's `OrderTrackingId`/`OrderMerchantReference` (matched together) and Paystack's `reference`; never trusts either.
+- M3 room booking: `/book/room` (search → available types with server totals → details + review → Pay with Pesapal), `booking/room-service.ts` (SPEC §5.1 date rules, free physical room assignment, exclusion-constraint/deadlock retry, hold from Setting `booking.holdMinutes`), `/booking/room/[reference]` (private, polling, retry), `/policies/booking`, lookup for MPR-/MPF- on `/booking/manage`, "Book this room" on room pages.
+- Worker: reconciles pending Pesapal and Paystack payments, expires food and room holds (room inventory released), and best-effort cancels the open Pesapal order of an expired hold. Late payment → NEEDS_ATTENTION (unchanged rule).
+- `npm run pesapal:register-ipn` implemented. Client secret scan includes Pesapal keys.
+
+Differences from SPEC §7 / docs found in a live sandbox run (Kenyan demo keys):
+- An **unpaid** order returns `status_code: 0`, `payment_status_description: "INVALID"`, `error.code: "payment_details_not_found"` and body `status: "500"`. The app maps status 0 to PENDING (not INVALID); holds lapse via the expiry job instead.
+- Unknown tracking id: `error.code: "invalid_order_tracking_id"` → treated as an error, not a status.
+- SubmitOrderRequest with an already-used merchant reference returns the **same** order; the app relies on this to safely resubmit an attempt whose response was lost.
+- GetIpnList returned `[]` immediately after a successful RegisterIPN; RegisterIPN returns the existing id for a known URL, so the script uses RegisterIPN as the source of truth.
+- Bad token → HTTP 500 with `error.code: "invalid_api_credentials_provided"` (cached token is dropped).
+- Amounts are decimal major units; converted with rounding to integer cents.
+
+Decisions: review and guest details share one step on `/book/room` (summary beside the form). Food stays in USD when paid via Pesapal; live USD requires `PESAPAL_USD_ENABLED=true` after Pesapal confirms USD on the merchant account (M-Pesa is KES-only, so USD food will mostly be card). Live room booking additionally needs `ROOM_BOOKING_LIVE_ENABLED=true` because rates are still illustrative. Test-only email flag now follows each payment's environment. Admin refunds/cancel UI belong to M5; the client functions exist.
+
+Verification (2026-12-08): lint, typecheck, build + secret scan (27 assets) pass. `npm test`: 46 pass (8 new Pesapal unit, 11 new room/IPN integration incl. 5-way race for 2 rooms, repeated IPN idempotency, expiry+release, late payment, amount mismatch, food via Pesapal). E2E serial run: 12 pass incl. new room booking (fail → retry → pay → lookup) on desktop and mobile; 2 fail on a **pre-existing** copy mismatch (`food-delivery.spec.ts` expects "Test order only." but the order page shows "Take your order"). Parallel E2E against `next dev` dropped connections; run with `--workers=1`. Real sandbox: token, IPN registration, SubmitOrder (KES), idempotent resubmit, and status check passed through the app client. A **paid** sandbox transaction still needs a public URL for IPN delivery and a manual payment on Pesapal's page.
+
+## USD everywhere, admin panel, production deploy, paid sandbox — 2026-12-08 (round 2)
+
+Owner instructions: price everything in USD, including food; convert room rates at **133 KES = 1 USD**; add an admin login to adjust prices and add rooms; set up production deployment; complete a real, fully paid sandbox transaction; and enable "2D" (non-3-D Secure) cards. If the app can't do the last item, the owner will ask Pesapal. Events and restaurant reservations remain out of scope.
+
+### USD
+- Migration `202612080001_usd_pricing` converts room, venue and add-on prices with `round(KES/133)` to whole dollars (minimum $1). Menu items use the existing `price_usd`, or else the KES price rounded to $0.50. The migration drops `menu_item.price_usd`, defaults booking/payment currency to USD, and records Setting `currency` = `{code: USD, convertedFromKesRate: 133, convertedOn: 2026-12-08}`. Results: Standard $49, Deluxe $71, Premium $113, Executive $165. The delivery fee stays $2.
+- Older KES bookings keep their own currency and are displayed with it (`formatMoney(amount, booking.currency)`). `scripts/configure-delivery.ts`, `DELIVERY_DEMO_PRICING` and the demo conversion rate were removed.
+- Live charging needs `PESAPAL_USD_ENABLED=true` (rooms and food), set once Pesapal confirms USD on the merchant account.
+- Observed in sandbox: the Kenyan demo merchant accepts USD orders but **shows the payer the KES equivalent** on Pesapal's page. $49.00 was shown as KES 6,378 (about 130.2). Pesapal still reports the order as `currency: USD, amount: 49`, and that's what the app verifies. The live account's behaviour depends on its USD setup (see the request below).
+
+### Admin panel (`/admin`)
+- Auth: iron-session cookie `mashariki-admin` (httpOnly, SameSite=Strict, Secure in production, 8 h). bcrypt (cost 12) with constant-time handling of unknown emails, a per-email lockout (5 failures → 15 min) and a per-IP limit (10/min). Every page and server action calls `requireAdmin()`. Settings, staff users and refunds need ADMIN and are re-checked in the service layer (`src/lib/admin/catalog.ts`, `src/lib/booking/admin-service.ts`). Every change writes an `AuditLog` row. `/admin` is `no-store` and `noindex`, and the public header, footer and WhatsApp button are hidden there.
+- Booking operations go through `src/lib/booking/admin-service.ts`, per AGENTS.md:
+  - Manual confirm re-holds the room; it fails cleanly if someone else has taken it.
+  - Cancel releases inventory and cancels an open Pesapal order.
+  - Stay and delivery progress.
+  - Refunds: Pesapal only, one per payment as Pesapal requires, amount ≤ paid. A full refund moves the booking to REFUNDED and releases the room.
+- Catalogue rules:
+  - Room types can't have a zero price, and price changes affect new bookings only.
+  - A room with booking history can only be deactivated, not deleted.
+  - A room's type can't change while it has future bookings.
+  - A date block can't cover a held booking.
+  - The last active admin can't be demoted or deactivated.
+- Uploads: JPEG/PNG/WebP ≤ 5 MB, re-encoded with sharp (EXIF stripped, ≤1800 px, WebP), random file names, served by `/media/[name]` with a strict name check.
+- `npm run admin:create` creates an admin or resets the password through a hidden prompt, so the password never appears in shell history or chat. No default password exists.
+- CSV export neutralises spreadsheet formulas and is audit-logged.
+
+### Production deploy
+`Dockerfile` (multi-stage; standalone server + worker + CLI tools), `deploy/docker-compose.prod.yml` (db without a published port, a one-shot `migrate`, app on 127.0.0.1:3000, worker, log rotation), `deploy/nginx.conf` + `deploy/mashariki-proxy.conf` (host Nginx with certbot; X-Forwarded-For is overwritten to prevent rate-limit spoofing; 8 MB body limit; login rate limit), `deploy/backup.sh` (nightly pg_dump + uploads, 14-day retention), and DEPLOY.md (full runbook, including restore, the live switch and updates). Security headers are in `next.config.ts` (HSTS in production, X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy, COOP). Server Action body limit: 6 MB.
+
+The production image is named `mashariki-prod`. The dev compose project already owns `mashariki-app:latest`; using that name made the first dry run start the 5-week-old dev image.
+
+### Real Pesapal sandbox — fully paid (2026-12-08)
+Run against the app with `PESAPAL_ENV=sandbox` and the Kenyan demo keys, set as environment variables. `.env` stays on mock.
+1. Booked Standard Room for 1 night on `/book/room` → **MPR-J4NAZB**, $49.00, room 101 held.
+2. Redirected to cybqa.pesapal.com. Paid by card: Mastercard `5200000000002235`, exp 12/2028, CVV 123.
+3. Pesapal redirected to `/payment/callback`, which verified the payment with GetTransactionStatus. The booking became **CONFIRMED**: payment COMPLETED, MasterCard `520000XXXXXX2235`, confirmation code `7967537804416057704005`, amount paid 4900 USD cents.
+4. IPN: `GET /api/pesapal/ipn` with the real tracking id returned `{status: 200}`. Repeating it changed nothing (idempotent). A forged tracking id was acknowledged without changing anything. Pesapal can't deliver its own IPN to localhost; the production URL is registered in DEPLOY.md §6.
+5. Refund through the admin refund service: Pesapal answered `Refund request successfully`. The refund is ACCEPTED, the booking is REFUNDED, and room 101 was released.
+
+Other sandbox findings:
+- Visa `4111111111111111` → Failed ("Error processing card transaction").
+- Visa `4000000000002701` → Failed ("Request Failed. Contact Pesapal").
+- Visa `4000000000001091` → Completed.
+- M-Pesa in sandbox waits for a phone prompt that never arrives.
+- Pesapal publishes no sandbox test cards. The ones above were found by testing.
+- A localhost IPN URL can be registered in sandbox (it's stored per mode and URL).
+
+### 2D (non-3-D Secure) cards
+The app can't enable this. Pesapal's hosted page decides 3-D Secure per merchant account, and API 3.0 has no request parameter for it. Message for the owner to send to Pesapal (merchant support / account manager):
+
+> Subject: Merchant account configuration — USD and non-3DS ("2D") card acceptance
+>
+> Hello Pesapal team,
+> We are integrating Pesapal API 3.0 (SubmitOrderRequest + IPN) for Mashariki Pavilion's website (room bookings and food delivery). Please could you:
+> 1. Enable and confirm **USD** as a transaction and settlement currency on our merchant account, and tell us whether card payers will be charged in USD or shown a KES conversion (in sandbox, the Kenyan demo merchant shows the KES equivalent).
+> 2. Enable **non-3-D Secure ("2D") card processing** for Visa and Mastercard on our account, falling back to 3-D Secure where the issuer requires it, and tell us about any risk or chargeback conditions that apply.
+> 3. Issue our **live** consumer key and secret, and confirm that our IPN URL `https://<our domain>/api/pesapal/ipn` (GET) can be registered.
+> 4. Confirm that refunds via `/api/Transactions/RefundRequest` are enabled for our account, and the approver/username we should send.
+> 5. Share any official sandbox test cards and the sandbox M-Pesa test procedure.
+> Thank you.
+
+### Verification (2026-12-08, round 2)
+- `npm run lint` and `npm run typecheck` pass.
+- `npm test`: **55 pass**, including 9 new admin integration tests:
+  - USD price input
+  - zero/invalid prices rejected
+  - blocks hide availability and can be removed
+  - a block over a held booking is refused
+  - STAFF can't change settings or users
+  - the last-admin guard
+  - manual confirm → check-in → check-out
+  - cancel releases the room
+  - refund: STAFF refused, ADMIN accepted, a second refund refused
+- Admin E2E: **6 pass** (desktop + mobile):
+  - sign-in required, with a generic error on a wrong password
+  - STAFF is sent to `/admin/forbidden` for Settings
+  - an admin creates a room type at $123.45, adds a room, sees "USD 246.90 for 2 nights" on the public site, blocks the dates (the room disappears from search), and unblocks them (it reappears)
+- Admin pages were screenshotted and inspected. Invisible outline buttons and small serif card headings were fixed.
+- Production image dry run on an isolated compose project (port 3100, throwaway DB): migrate, seed and `admin:create` succeed. The pages, `/api/health` and HSTS respond as expected, and `/admin` redirects to the login page. Sign-in works, a photo upload is converted to WebP and served, and the worker completes a cycle.
+- **This host cannot stop or kill Docker containers** ("permission denied", AppArmor `docker-default`). It affects every container, so the dry-run containers `mashariki-dryrun-app-1` and `mashariki-dryrun-db-1` are still running on localhost only. The owner needs to clear this with sudo; see the DEPLOY.md troubleshooting section.
+- `next dev` prints a Next.js 16.4.3 security advisory notice and sometimes exits on the first start. Upgrading Next.js is recommended, as a separate change.

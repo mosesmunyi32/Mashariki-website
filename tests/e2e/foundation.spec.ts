@@ -34,27 +34,28 @@ test("home renders seeded room and venue data, without horizontal overflow", asy
     fullPage: true,
   });
 });
-test("room search carries adult capacity into database-backed previews", async ({
+test("room search shows live availability for the chosen guests", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Adults" }).selectOption("4");
-  await page.getByRole("button", { name: "Explore rooms" }).click();
-  await expect(page).toHaveURL(/\/rooms\?.*adults=4/);
+  await page.getByRole("button", { name: "Check availability" }).click();
+  await expect(page).toHaveURL(/\/book\/room\?.*adults=4/);
   await expect(
     page.getByRole("heading", { name: "Executive Suite" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Standard Room" }),
   ).toHaveCount(0);
-  await page
-    .getByRole("heading", { name: "Executive Suite" })
-    .getByRole("link")
-    .click();
+  await expect(page.getByText("USD", { exact: false }).first()).toBeVisible();
+  await page.goto("/rooms/executive-suite");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Executive Suite",
   );
-  await expect(page.getByText("KES", { exact: false }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Book this room" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Review your booking" }),
+  ).toBeVisible();
 });
 test("navigation and page links work at the selected viewport", async ({
   page,

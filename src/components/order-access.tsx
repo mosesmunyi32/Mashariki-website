@@ -25,10 +25,10 @@ export function OrderLookup({ reference = "" }: { reference?: string }) {
       }}
     >
       <label>
-        Order reference
+        Booking or order reference
         <input
           name="reference"
-          placeholder="MPF-XXXXXX"
+          placeholder="MPR-XXXXXX or MPF-XXXXXX"
           defaultValue={reference}
           autoCapitalize="characters"
           maxLength={10}
@@ -45,7 +45,7 @@ export function OrderLookup({ reference = "" }: { reference?: string }) {
         </p>
       )}
       <button className="button" disabled={!hydrated || pending}>
-        {pending ? "Finding order…" : "Find my order"}
+        {pending ? "Finding booking…" : "Find my booking"}
         <span aria-hidden="true">↗</span>
       </button>
     </form>
@@ -79,7 +79,7 @@ export function OrderRetry({ reference }: { reference: string }) {
           });
         }}
       >
-        {pending ? "Checking payment…" : "Continue to card payment"}
+        {pending ? "Checking payment…" : "Continue to payment"}
         <span aria-hidden="true">↗</span>
       </button>
     </div>

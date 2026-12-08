@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { deliveryAreaSchema } from "./config";
-const phone = z
+export const phoneSchema = z
   .string()
   .trim()
   .transform((value) => {
@@ -41,7 +41,7 @@ export const foodInputSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
   lastName: z.string().trim().min(1).max(80),
   email: z.email().trim().toLowerCase().max(254),
-  phone,
+  phone: phoneSchema,
   address: z
     .string()
     .trim()
@@ -58,7 +58,7 @@ export const orderLookupSchema = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^MPF-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/),
+    .regex(/^MP[FR]-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/),
   email: z.email().trim().toLowerCase(),
 });
 export const foodLineSchema = z.object({

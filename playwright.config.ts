@@ -20,8 +20,8 @@ export default defineConfig({
         timeout: 120000,
         env: {
           PESAPAL_ENV: "mock",
+          PAYMENT_PROVIDER: "pesapal",
           PAYSTACK_MODE: "mock",
-          DELIVERY_DEMO_PRICING: "true",
         },
       },
 });

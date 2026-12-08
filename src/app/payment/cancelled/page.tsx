@@ -8,25 +8,32 @@ export default async function PaymentCancelled({
 }) {
   const reference = z
     .string()
-    .regex(/^MPF-[A-Z2-9]{6}$/)
+    .regex(/^MP[FR]-[A-HJ-NP-Z2-9]{6}$/)
     .safeParse((await searchParams).ref);
+  const room = reference.success && reference.data.startsWith("MPR-");
   return (
     <main id="main-content" className="error-page container">
       <span className="eyebrow">PAYMENT NOT COMPLETED</span>
-      <h1>Your basket can wait.</h1>
+      <h1>
+        {room
+          ? "Your room is held for a little while."
+          : "Your basket can wait."}
+      </h1>
       <p>
-        Open your saved order to check its status and resume payment while
-        checkout is still valid.
+        Open your saved {room ? "booking" : "order"} to check its status and
+        resume payment while the hold is still valid.
       </p>
       <Link
         href={
           reference.success
-            ? `/delivery/orders/${reference.data}`
+            ? room
+              ? `/booking/room/${reference.data}`
+              : `/delivery/orders/${reference.data}`
             : "/booking/manage"
         }
         className="button"
       >
-        View order & retry ↗
+        {room ? "View booking & retry ↗" : "View order & retry ↗"}
       </Link>
     </main>
   );

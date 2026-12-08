@@ -53,12 +53,14 @@ test("delivery areas are discoverable and the USD card checkout confirms an orde
     path: testInfo.outputPath("food-review.png"),
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Pay by card", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Pay with Pesapal", exact: true })
+    .click();
   await expect(
-    page.getByRole("heading", { name: "Demo card checkout" }),
+    page.getByRole("heading", { name: "Demo Pesapal checkout" }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Simulate successful card payment" })
+    .getByRole("button", { name: "Simulate successful payment" })
     .click();
   await expect(
     page.getByRole("heading", { name: "Payment confirmed." }),
@@ -76,14 +78,14 @@ test("delivery areas are discoverable and the USD card checkout confirms an orde
   ).toBeVisible();
   await expect(page.getByText("TEST RECEIPT", { exact: false })).toBeVisible();
   await page.goto("/booking/manage");
-  await page.getByLabel("Order reference").fill(reference);
+  await page.getByLabel("Booking or order reference").fill(reference);
   await page.getByLabel("Email address").fill("wrong@example.com");
-  await page.getByRole("button", { name: "Find my order" }).click();
+  await page.getByRole("button", { name: "Find my booking" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "couldn’t find that order",
+    "couldn’t find that booking",
   );
   await page.getByLabel("Email address").fill("amina@example.com");
-  await page.getByRole("button", { name: "Find my order" }).click();
+  await page.getByRole("button", { name: "Find my booking" }).click();
   await expect(
     page.getByRole("heading", { name: "Payment confirmed." }),
   ).toBeVisible();
@@ -95,17 +97,19 @@ test("delivery areas are discoverable and the USD card checkout confirms an orde
 });
 test("a failed card payment can be retried safely", async ({ page }) => {
   await reviewOrder(page, "Ruiru");
-  await page.getByRole("button", { name: "Pay by card", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Pay with Pesapal", exact: true })
+    .click();
   await page.getByRole("button", { name: "Simulate failed payment" }).click();
   await expect(
     page.getByText("Failed — you can retry", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Continue to card payment" }).click();
+  await page.getByRole("button", { name: "Continue to payment" }).click();
   await expect(
-    page.getByRole("heading", { name: "Demo card checkout" }),
+    page.getByRole("heading", { name: "Demo Pesapal checkout" }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Simulate successful card payment" })
+    .getByRole("button", { name: "Simulate successful payment" })
     .click();
   await expect(
     page.getByRole("heading", { name: "Payment confirmed." }),
@@ -116,7 +120,9 @@ test("cancelling a hosted payment leaves a private unpaid order", async ({
   browser,
 }) => {
   await reviewOrder(page, "Nairobi");
-  await page.getByRole("button", { name: "Pay by card", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Pay with Pesapal", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Cancel payment", exact: true })
     .click();

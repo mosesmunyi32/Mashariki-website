@@ -1,102 +1,68 @@
 # Mashariki Pavilion
 
-A self-hosted hotel, restaurant, lounge, and event booking platform. `SPEC.md` is the source of truth; `AGENTS.md` records implementation rules.
+A self-hosted hotel, restaurant, lounge and event website: room booking and food delivery paid through **Pesapal**, with a staff **admin panel**. `SPEC.md` is the source of truth, `AGENTS.md` records the implementation rules, and `HANDOFF.md` records decisions and verification. To put it on a server, see `DEPLOY.md`.
 
-## Current milestone
+**Currency:** everything is in **US dollars**. Room, venue, add-on and menu prices were converted from KES at **133 KES = 1 USD** (2026-12-08); staff edit prices in `/admin`.
 
-M1 foundation: Next.js App Router, TypeScript strict, Tailwind, PostgreSQL 16, Prisma schema and migrations, repeatable seed, home page, shared responsive layout, and database-backed room previews. Food delivery with Paystack card checkout has been added under the owner’s 2026-11-05 amendment. Room/event booking, reservations, and administration are later milestones. Demo photography and prices are illustrative.
+## What's in it
 
-## Quick start with Docker
-
-Requirements: Docker Engine with Compose, working internet for the initial image/dependency downloads, ports 3000 and 5433 available.
-
-```sh
-cp .env.example .env
-docker compose up --build
-```
-
-Open http://localhost:3000. The app waits for PostgreSQL, generates Prisma Client, applies migrations, seeds data, then starts Next.js. Named volumes retain the database and uploads. Development containers run as UID/GID 1000; this matches the project owner on this Linux workstation. The separate worker starts after the app is healthy. Its M1 job checks database connectivity; booking expiry and email retry arrive in M3.
-
-To stop without deleting data: `docker compose down`. To see logs: `docker compose logs -f app worker`.
+- Public site: home, rooms, room details, venues, menu, policies, and `/booking/manage` (look up a booking with its reference + email).
+- **Room booking** `/book/room`: search dates → available room types with server-calculated totals → guest details → Pesapal (card or M-Pesa). A physical room is held while the guest pays. Postgres exclusion constraints make double booking impossible.
+- **Food delivery** `/order-food`: menu basket, delivery area, server-priced review, Pesapal (default) or Paystack.
+- **Admin** `/admin` (staff login):
+  - dashboard: occupancy, revenue, arrivals and departures, payments that need attention
+  - bookings and orders: search, filters, CSV export, detail with payment history and an audit timeline; manual confirm (cash/bank), cancel, check-in/out, delivery progress, re-send confirmation, Pesapal status check, refunds (admins only)
+  - rooms and prices: room types with USD price, capacity, amenities and photos; physical rooms; date blocks for maintenance
+  - venues and add-ons, menu, room calendar
+  - settings (admins only): business details, hold time, delivery fee, cancellation text, Pesapal status and "Test connection"
+  - staff users (admins only): roles ADMIN/STAFF, deactivate, reset password
+- Worker (`src/worker.ts`): re-checks pending payments, expires unpaid holds (releasing rooms), cancels stale Pesapal orders, and sends the email outbox.
 
 ## Local development
 
-The dev script uses Next.js’s Webpack option to avoid repeated Turbopack refreshes observed with this local Docker setup.
-
-Use Node.js 24 LTS (Node 26 also supported).
+Requirements: Node.js 24 (26 also works) and Docker for PostgreSQL.
 
 ```sh
-cp .env.example .env
+cp .env.example .env            # then set SESSION_SECRET to 32+ random characters
 npm ci
-docker compose up -d db
-npm run db:generate
-npm run db:migrate
-npm run db:seed
-npm run dev
+docker compose up -d db         # PostgreSQL on localhost:5433
+npm run db:generate && npm run db:migrate && npm run db:seed
+npm run admin:create            # asks for email, name and a hidden password
+npm run dev                     # http://localhost:3000  (admin: /admin)
+npm run worker:dev              # in a second terminal, optional
 ```
 
-`DATABASE_URL` uses `localhost:5433` on the host; Compose overrides it to `db:5432` inside containers. Do not copy production secrets into a development environment. Set a unique `SESSION_SECRET` before implementing admin auth. `SEED_ADMIN_EMAIL` and a password of 12–72 characters create an ADMIN user; blank values skip admin creation. The seed never overwrites existing content or passwords.
+`npm run dev` uses Webpack mode, because the Turbopack dev server kept reloading pages. Production builds are unaffected. The whole dev stack can also run with `docker compose up --build`.
+
+## Payments
+
+Pesapal API 3.0 is the default provider. All Pesapal calls live in `src/lib/pesapal/`.
+
+| `PESAPAL_ENV` | Use |
+|---|---|
+| `mock` (default) | Local demo checkout at `/mock-payments/…` that drives the real IPN handler and callback. Refused in production. |
+| `sandbox` | Pesapal's test system. Demo keys: https://developer.pesapal.com/api3-demo-keys.txt . Test cards that complete: Mastercard `5200000000002235`, Visa `4000000000001091` (any future expiry, CVV 123). |
+| `live` | Real money. Also needs `PESAPAL_USD_ENABLED=true` (after Pesapal confirms USD), `ROOM_BOOKING_LIVE_ENABLED=true`, and `DELIVERY_LIVE_ENABLED=true` for food. |
+
+You can override settings per run without editing `.env`, e.g. `PESAPAL_ENV=sandbox PESAPAL_CONSUMER_KEY=… PESAPAL_CONSUMER_SECRET=… npm run dev`. The browser is sent back to `/payment/callback`, which confirms with Pesapal. That's why a sandbox payment works on localhost, but Pesapal's server-to-server IPN only arrives at a public URL. `npm run pesapal:register-ipn` registers `<PUBLIC_BASE_URL>/api/pesapal/ipn`.
+
+Food can use Paystack instead with `PAYMENT_PROVIDER=paystack` (`PAYSTACK_MODE=mock|test|live`, USD card only; webhook `/api/paystack/webhook`). Callback and IPN query strings are never trusted: every payment is re-verified with the provider before a booking changes.
 
 ## Commands and checks
 
 ```sh
 npm run lint
 npm run typecheck
-npm test
+npm test                         # unit + integration (real PostgreSQL)
 npx playwright install chromium
-npm run test:e2e
+npm run test:e2e                 # add --workers=1 when testing against `next dev`
 npm run build
 ```
 
-Integration tests use a real isolated PostgreSQL 16 container through Testcontainers. Docker must be accessible. Alternatively set `TEST_DATABASE_URL` to a dedicated database whose name ends in `_test`. For a persistent test database in the development container, run `docker compose exec -T db createdb -U mashariki mashariki_test` once and set `TEST_DATABASE_URL=postgresql://mashariki:local-development-only@localhost:5433/mashariki_test` in your local `.env`. This is also a workaround for hosts that cannot stop temporary Docker containers. Tests never reset or truncate an existing database. They migrate it and clean up only their own records.
+Integration tests start a throwaway PostgreSQL container, or use `TEST_DATABASE_URL` (its database name must end in `_test`). Create one with `docker compose exec -T db createdb -U mashariki mashariki_test`. E2E tests need a migrated, seeded database and run with `PESAPAL_ENV=mock`. The admin E2E creates and removes its own staff accounts.
 
-E2E tests need a migrated, seeded database and use `PESAPAL_ENV=mock`. Set `E2E_BASE_URL` to test an already running preview; otherwise Playwright starts Next.js. The suite checks home/room previews, responsive navigation, and food delivery with mock card payment success, failure, retry, cancellation, lookup, privacy, and receipts. Room/event booking coverage is added with its milestones.
-
-Other commands: `npm run db:migrate`, `npm run db:seed`, `npm run worker:dev`, `npm run worker:build`, `npm run worker:start`. `npm run pesapal:register-ipn` currently exits with a clear M3 pending message and performs no API call.
+Other scripts: `npm run admin:create` (create an admin or reset their password), `npm run pesapal:register-ipn`, `npm run worker:build`, `npm run worker:start`.
 
 ## Assets and configuration
 
-Brand tokens live in `src/app/globals.css`. Fonts are bundled through `next/font/local`, with no Google Fonts request. Replace stock images in `public/placeholder/` with property photos using the same filenames. File names and image descriptions mark them as placeholders. Contact and WhatsApp values come from the `business` Setting; no fabricated phone or location is displayed.
-
-`.env.example` documents all configuration. SMTP and Pesapal credentials are not needed for M1. No real payments are accepted. See `HANDOFF.md` for decisions, remaining milestones, and verification results.
-
-## Food delivery and Paystack (owner update, 2026-11-05)
-
-Open http://localhost:3000/order-food. Customers choose menu quantities, a delivery area and full address, review the USD total, and pay through a hosted card checkout. Food orders can be found at `/booking/manage` with reference and matching email. Paid orders have a printable receipt.
-
-Delivery is **USD 2 per order** to **Ruai, Utawala, Nairobi, and Ruiru**. Existing KES menu and accommodation price fields keep their meaning. Paystack is the primary food card provider. KCB Cybersource is a planned additional adapter after merchant onboarding; it is not presented as an active checkout option.
-
-The default local setup uses `PAYSTACK_MODE=mock` and `DELIVERY_DEMO_PRICING=true`. It shows an explicit demo notice and illustrative USD food prices (an example KES 130 per USD conversion, not a live or approved rate). The demo page offers successful, failed, and cancelled payment simulation. No card details or real money are involved. Mock endpoints and the sample-price conversion refuse production.
-
-### Approve food prices
-
-The owner has confirmed the delivery fee but not USD food prices or an exchange rate. Before real checkout, either set each available `MenuItem.priceUsd` in integer USD cents, or supply an approved KES-per-USD rate:
-
-```sh
-npm run delivery:configure -- --kes-per-usd YOUR_APPROVED_RATE
-```
-
-Replace `YOUR_APPROVED_RATE` with the rate the owner has approved. The command does not choose a market rate or enable live payments. `Setting.delivery` stores the rate in hundredths, the delivery fee (200 cents), and minimum food subtotal (default 0). Explicit USD item prices take priority. Each saved order keeps its own line prices and rate snapshot. Price changes between review and payment require another review.
-
-### Real Paystack test mode
-
-Set `PAYSTACK_MODE=test`, `DELIVERY_DEMO_PRICING=false`, and the Paystack **test** secret key in the private `.env`. Configure approved USD prices/rate as above. Register your publicly reachable HTTPS webhook URL `/api/paystack/webhook` in Paystack. The server initializes `https://api.paystack.co/transaction/initialize` with USD cents and `channels: ["card"]`, then verifies `/transaction/verify/:reference`. Card data is entered only on Paystack.
-
-For the new timestamped `Paystack-Signature`, set `PAYSTACK_WEBHOOK_SECRET` to the dashboard signing secret, and use `PAYSTACK_WEBHOOK_SECRET_PREVIOUS` during rotation. Without a new signing secret configured, legacy `x-paystack-signature` is checked using the API secret. Never trust callback parameters as proof of payment. Configure the new signing secret when your account's webhooks carry the new header; the handler rejects a bad new header rather than falling back to a weaker one.
-
-### Live activation
-
-After a successful real-provider test and owner price/content approval, configure a unique production session secret, HTTPS `PUBLIC_BASE_URL`, approved USD pricing, SMTP and `ADMIN_NOTIFY_EMAILS`, the live Paystack secret key, and these flags:
-
-```text
-PAYSTACK_MODE=live
-PAYSTACK_USD_ENABLED=true
-DELIVERY_LIVE_ENABLED=true
-DELIVERY_DEMO_PRICING=false
-```
-
-USD processing must be enabled for the Paystack merchant account. Paystack states that Kenyan USD payouts require a USD account at a Kenyan bank: https://support.paystack.com/en/articles/2130690 . The app does not enable a bank feature or obtain merchant approval for you. Never send merchant keys in chat or commit them.
-
-Payment and order records retain MOCK/TEST/LIVE identity; test orders cannot be resumed as live charges. Test notifications remain marked as tests and are excluded from live SMTP delivery. For a deliberate SMTP test in a non-live environment only, set `SMTP_SEND_TEST_EMAILS=true`; default is false. Pending payments are reconciled and unpaid food checkout expires through the worker. Unverifiable payments stay pending for a later check. Late paid expired orders require staff review. The customer and staff get one confirmation outbox entry per confirmed order; SMTP errors are retried up to three attempts.
-
-Food E2E checks require the mock preview and refuse to proceed without its demo notice. CI configures the mock environment and a test session secret. `npm run build` checks generated client assets for server-only keys. The food work does not complete the remaining accommodation, event, or admin milestones.
+Brand tokens are in `src/app/globals.css`, and admin styles in `src/app/admin.css`. Photos uploaded in the admin panel are converted to WebP and stored in `UPLOAD_DIR` (default `./uploads`), served from `/media/…`. Stock placeholder images in `public/placeholder/` still need to be replaced with real property photos. `.env.example` documents every setting. Never commit `.env` or paste keys into chat.

@@ -3,7 +3,6 @@ import { createHmac } from "node:crypto";
 import { priceFoodBasket } from "@/lib/delivery/pricing";
 import {
   defaultDeliveryConfig,
-  usdPrice,
   runtimeDeliveryConfig,
 } from "@/lib/delivery/config";
 import { foodInputSchema } from "@/lib/delivery/validation";
@@ -12,10 +11,11 @@ import {
   verifyLegacyPaystackSignature,
 } from "@/lib/paystack/signature";
 import { mapPaystackStatus } from "@/lib/paystack/client";
-const config = { ...defaultDeliveryConfig, kesPerUsdHundredths: 13000 };
+const config = defaultDeliveryConfig;
+// Menu prices are USD cents.
 const menu = [
-  { id: "a", name: "Meal A", price: 150000, priceUsd: 1200 },
-  { id: "b", name: "Meal B", price: 65000, priceUsd: 500 },
+  { id: "a", name: "Meal A", price: 1200 },
+  { id: "b", name: "Meal B", price: 500 },
 ];
 describe("Food order pricing and validation", () => {
   it("prices quantities from server menu records and adds exactly USD 2 once", () => {
@@ -52,10 +52,14 @@ describe("Food order pricing and validation", () => {
       priceFoodBasket([{ id: "missing", quantity: 1 }], menu, config),
     ).toThrow(/no longer available/);
   });
-  it("never relabels a KES price as USD or uses an unapproved live conversion rate", () => {
-    expect(usdPrice(150000, null, defaultDeliveryConfig)).toBeNull();
-    expect(usdPrice(150000, null, config)).toBe(1154);
-    expect(usdPrice(150000, 1200, defaultDeliveryConfig)).toBe(1200);
+  it("refuses an item without a positive price", () => {
+    expect(() =>
+      priceFoodBasket(
+        [{ id: "z", quantity: 1 }],
+        [{ id: "z", name: "Free", price: 0 }],
+        config,
+      ),
+    ).toThrow(/not available/);
   });
   it("restricts delivery areas and requires an actual address, phone, and consent", () => {
     const input = {
@@ -139,27 +143,17 @@ describe("Paystack webhook authentication", () => {
     expect(mapPaystackStatus("reversed")).toBe("REVERSED");
   });
 });
-describe("Demo pricing guard", () => {
-  const previous = {
-    mode: process.env.PAYSTACK_MODE,
-    demo: process.env.DELIVERY_DEMO_PRICING,
-  };
-  afterEach(() => {
-    if (previous.mode === undefined) delete process.env.PAYSTACK_MODE;
-    else process.env.PAYSTACK_MODE = previous.mode;
-    if (previous.demo === undefined) delete process.env.DELIVERY_DEMO_PRICING;
-    else process.env.DELIVERY_DEMO_PRICING = previous.demo;
-  });
-  it("makes illustrative prices available only for explicitly selected mock checkout", () => {
-    process.env.DELIVERY_DEMO_PRICING = "true";
-    process.env.PAYSTACK_MODE = "mock";
+describe("Delivery settings", () => {
+  it("accept only USD and ignore the retired conversion-rate field", () => {
     expect(
-      runtimeDeliveryConfig(defaultDeliveryConfig).kesPerUsdHundredths,
-    ).toBe(13000);
-    process.env.PAYSTACK_MODE = "live";
-    expect(
-      runtimeDeliveryConfig(defaultDeliveryConfig).kesPerUsdHundredths,
-    ).toBeNull();
+      runtimeDeliveryConfig({
+        ...defaultDeliveryConfig,
+        kesPerUsdHundredths: 13000,
+      }),
+    ).toEqual(defaultDeliveryConfig);
+    expect(() =>
+      runtimeDeliveryConfig({ ...defaultDeliveryConfig, currency: "KES" }),
+    ).toThrow();
   });
 });
 
@@ -201,6 +195,7 @@ describe("Paystack card API contract", () => {
       email: "test@example.com",
       amount: 3100,
       currency: "USD",
+      description: "Mashariki Pavilion food delivery (MPF-ABC234)",
       callbackUrl: "https://example.com/payment/callback",
       cancelUrl: "https://example.com/payment/cancelled",
     });
@@ -212,7 +207,12 @@ describe("Paystack card API contract", () => {
       amount: "3100",
       channels: ["card"],
     });
-    expect(await paystackGateway.verify("MPF-ABC234-1")).toMatchObject({
+    expect(
+      await paystackGateway.verify({
+        merchantReference: "MPF-ABC234-1",
+        orderTrackingId: null,
+      }),
+    ).toMatchObject({
       status: "COMPLETED",
       amount: 3100,
       currency: "USD",

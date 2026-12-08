@@ -19,6 +19,7 @@ type Quote = NonNullable<Awaited<ReturnType<typeof reviewFoodOrder>>["quote"]>;
 export function FoodOrderForm({
   categories,
   checkoutKey: initialCheckoutKey,
+  provider = "PESAPAL",
   deliveryLabel,
   minimumLabel,
 }: {
@@ -26,6 +27,7 @@ export function FoodOrderForm({
   checkoutKey: string;
   deliveryLabel: string;
   minimumLabel: string | null;
+  provider?: "PESAPAL" | "PAYSTACK";
 }) {
   const hydrated = useHydrated();
   const [checkoutKey, setCheckoutKey] = useState(initialCheckoutKey);
@@ -92,7 +94,7 @@ export function FoodOrderForm({
         <span className="eyebrow">ONE LAST LOOK</span>
         <h2 id="review-heading">Review your order</h2>
         <p>
-          Check your meals and delivery details before continuing to secure card
+          Check your meals and delivery details before continuing to secure
           payment.
         </p>
         <ul className="basket-lines">
@@ -136,8 +138,9 @@ export function FoodOrderForm({
           {details.notes && <p>Notes: {details.notes}</p>}
         </div>
         <p className="checkout-help">
-          Card payment opens on Paystack’s secure checkout. Your bank may apply
-          currency conversion fees if your card account uses another currency.
+          {provider === "PESAPAL"
+            ? "Payment opens on Pesapal’s secure checkout. The total is charged in USD; your bank or mobile money provider may apply conversion fees."
+            : "Card payment opens on Paystack’s secure checkout. Your bank may apply currency conversion fees if your card account uses another currency."}
         </p>
         {error && (
           <div role="alert" className="form-error">
@@ -174,7 +177,11 @@ export function FoodOrderForm({
               });
             }}
           >
-            {pending ? "Opening secure payment…" : "Pay by card"}
+            {pending
+              ? "Opening secure payment…"
+              : provider === "PESAPAL"
+                ? "Pay with Pesapal"
+                : "Pay by card"}
             <span aria-hidden="true">↗</span>
           </button>
           <button

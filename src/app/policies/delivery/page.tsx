@@ -15,8 +15,9 @@ export default function DeliveryTerms() {
       <p>
         Food orders are charged in USD. Delivery is USD 2 per order. The final
         food subtotal, delivery fee, and total are shown before you continue to
-        Paystack’s secure card checkout. Your bank may apply its own conversion
-        fees. We do not collect or store your card number.
+        our payment partner’s secure hosted checkout (Pesapal). Your bank or
+        mobile money provider may apply its own conversion fees. We do not
+        collect or store your card number or mobile money PIN.
       </p>
       <h2>Order confirmation</h2>
       <p>

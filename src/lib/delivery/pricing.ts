@@ -1,9 +1,9 @@
-import { type DeliveryConfig, usdPrice } from "./config";
+import { type DeliveryConfig } from "./config";
 import { cartSchema, type FoodLine } from "./validation";
 export class DeliveryError extends Error {}
 export function priceFoodBasket(
   input: unknown,
-  menu: { id: string; name: string; price: number; priceUsd: number | null }[],
+  menu: { id: string; name: string; price: number }[],
   config: DeliveryConfig,
 ) {
   const items = cartSchema.parse(input);
@@ -13,11 +13,7 @@ export function priceFoodBasket(
       throw new DeliveryError(
         "An item is no longer available. Please update your basket.",
       );
-    const unitPrice = usdPrice(dish.price, dish.priceUsd, config);
-    if (unitPrice === null)
-      throw new DeliveryError(
-        "USD menu prices are being confirmed. Please check back before placing an order.",
-      );
+    const unitPrice = dish.price;
     if (!Number.isSafeInteger(unitPrice) || unitPrice <= 0)
       throw new DeliveryError(
         "This item is not available for online checkout.",
@@ -44,6 +40,5 @@ export function priceFoodBasket(
     deliveryFee: config.deliveryFee,
     total,
     currency: "USD" as const,
-    kesPerUsdHundredths: config.kesPerUsdHundredths,
   };
 }

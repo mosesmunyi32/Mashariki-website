@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { formatKes } from "@/lib/booking/money";
+import { formatUsd } from "@/lib/booking/money";
 type Room = {
   slug: string;
   name: string;
@@ -21,6 +21,9 @@ export function RoomCard({ room, index = 0 }: { room: Room; index?: number }) {
       >
         <Image
           src={room.images[0] ?? "/placeholder/standard-room.jpg"}
+          unoptimized={(
+            room.images[0] ?? "/placeholder/standard-room.jpg"
+          ).startsWith("/media/")}
           alt={`Illustrative ${room.name.toLowerCase()} interior; property photography to follow`}
           fill
           sizes="(max-width: 700px) 100vw, (max-width: 1000px) 50vw, 33vw"
@@ -44,7 +47,7 @@ export function RoomCard({ room, index = 0 }: { room: Room; index?: number }) {
         </p>
         <div className="room-price">
           <span>
-            From <strong>{formatKes(room.pricePerNight)}</strong> / night
+            From <strong>{formatUsd(room.pricePerNight)}</strong> / night
           </span>
           <Link href={`/rooms/${room.slug}`} aria-label={`View ${room.name}`}>
             Explore <span aria-hidden="true">↗</span>

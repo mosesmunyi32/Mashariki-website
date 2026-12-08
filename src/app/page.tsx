@@ -219,6 +219,7 @@ export default async function Home() {
               <div className="venue-photo">
                 <Image
                   src={venue.images[0]}
+                  unoptimized={venue.images[0]?.startsWith("/media/")}
                   alt={
                     venue.images[0]?.startsWith("/placeholder/")
                       ? `Illustrative setting for ${venue.name}; property photography to follow`

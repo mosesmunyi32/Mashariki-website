@@ -2,22 +2,48 @@
 import { z } from "zod";
 import { createHmac } from "node:crypto";
 import { redirect } from "next/navigation";
-import { setMockPayment, assertMockPayments } from "@/lib/paystack/mock";
+import { setMockPayment } from "@/lib/paystack/mock";
 import { paystackSecret } from "@/lib/paystack/client";
-import { refreshFoodPayment } from "@/lib/booking/food-service";
+import { isMockProvider } from "@/lib/payments/config";
+import { refreshPayment } from "@/lib/booking/payment-service";
 import { db } from "@/lib/db";
-import { POST as webhook } from "@/app/api/paystack/webhook/route";
+import { POST as paystackWebhook } from "@/app/api/paystack/webhook/route";
+import { GET as pesapalIpn } from "@/app/api/pesapal/ipn/route";
 export async function completeMockPayment(form: FormData) {
-  assertMockPayments();
   const input = z
     .object({ token: z.uuid(), outcome: z.enum(["pay", "fail", "cancel"]) })
     .parse({ token: form.get("token"), outcome: form.get("outcome") });
   const mock = await db.mockCardPayment.findUniqueOrThrow({
     where: { token: input.token },
   });
+  const payment = await db.payment.findUniqueOrThrow({
+    where: { merchantReference: mock.reference },
+  });
+  if (!isMockProvider(payment.provider))
+    throw new Error("Mock payments are unavailable.");
   if (input.outcome === "cancel")
     redirect(`/payment/cancelled?ref=${mock.reference.replace(/-\d+$/, "")}`);
-  const reference = await setMockPayment(
+  if (mock.status !== "COMPLETED")
+    await db.mockCardPayment.update({
+      where: { token: input.token },
+      data: { status: input.outcome === "pay" ? "COMPLETED" : "FAILED" },
+    });
+  if (payment.provider === "PESAPAL") {
+    // Exercise the same IPN handler and callback Pesapal uses.
+    const query = new URLSearchParams({
+      OrderTrackingId: mock.token,
+      OrderMerchantReference: mock.reference,
+      OrderNotificationType: "IPNCHANGE",
+    });
+    const response = await pesapalIpn(
+      new Request(`http://localhost/api/pesapal/ipn?${query}`),
+    );
+    if ((await response.json()).status !== 200)
+      throw new Error("Mock IPN could not be processed.");
+    query.set("OrderNotificationType", "CALLBACKURL");
+    redirect(`/payment/callback?${query}`);
+  }
+  await setMockPayment(
     input.token,
     input.outcome === "pay" ? "COMPLETED" : "FAILED",
   );
@@ -25,12 +51,16 @@ export async function completeMockPayment(form: FormData) {
     // Exercise exactly the same signed webhook handler used by Paystack.
     const raw = JSON.stringify({
       event: "charge.success",
-      data: { reference, amount: mock.amount, currency: mock.currency },
+      data: {
+        reference: mock.reference,
+        amount: mock.amount,
+        currency: mock.currency,
+      },
     });
     const signature = createHmac("sha512", paystackSecret())
       .update(raw)
       .digest("hex");
-    const response = await webhook(
+    const response = await paystackWebhook(
       new Request("http://localhost/api/paystack/webhook", {
         method: "POST",
         headers: { "x-paystack-signature": signature },
@@ -38,11 +68,6 @@ export async function completeMockPayment(form: FormData) {
       }),
     );
     if (!response.ok) throw new Error("Mock webhook could not be verified.");
-  } else {
-    const payment = await db.payment.findUniqueOrThrow({
-      where: { merchantReference: reference },
-    });
-    await refreshFoodPayment(payment.id);
-  }
-  redirect(`/payment/callback?reference=${encodeURIComponent(reference)}`);
+  } else await refreshPayment(payment.id);
+  redirect(`/payment/callback?reference=${encodeURIComponent(mock.reference)}`);
 }

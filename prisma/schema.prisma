@@ -217,7 +217,7 @@ model Booking {
   total         Int
   amountDueNow  Int           @map("amount_due_now")
   amountPaid    Int           @default(0) @map("amount_paid")
-  currency      String        @default("KES") @db.VarChar(3)
+  currency      String        @default("USD") @db.VarChar(3)
   holdExpiresAt DateTime?     @map("hold_expires_at") @db.Timestamptz(3)
   confirmedAt   DateTime?     @map("confirmed_at") @db.Timestamptz(3)
   cancelledAt   DateTime?     @map("cancelled_at") @db.Timestamptz(3)
@@ -280,7 +280,7 @@ model Payment {
   environment       PaymentEnvironment @default(MOCK)
   purpose           PaymentPurpose
   amount            Int
-  currency          String             @default("KES") @db.VarChar(3)
+  currency          String             @default("USD") @db.VarChar(3)
   status            PaymentStatus      @default(INITIATED)
   paymentMethod     String?            @map("payment_method")
   confirmationCode  String?            @map("confirmation_code")
@@ -378,7 +378,6 @@ model MenuItem {
   name        String
   description String
   price       Int
-  priceUsd    Int?         @map("price_usd")
   image       String?
   available   Boolean      @default(true)
   sortOrder   Int          @default(0) @map("sort_order")

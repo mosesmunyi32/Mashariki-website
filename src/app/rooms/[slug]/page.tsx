@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCatalog } from "@/lib/catalog";
-import { formatKes } from "@/lib/booking/money";
+import { formatUsd } from "@/lib/booking/money";
 export async function generateMetadata({
   params,
 }: {
@@ -35,6 +35,7 @@ export default async function RoomDetail({
         <div className="detail-photo">
           <Image
             src={room.images[0]}
+            unoptimized={room.images[0].startsWith("/media/")}
             alt={`Illustrative ${room.name.toLowerCase()} interior`}
             fill
             priority
@@ -55,17 +56,23 @@ export default async function RoomDetail({
             ))}
           </ul>
           <div className="detail-price">
-            From <strong>{formatKes(room.pricePerNight)}</strong> / night
+            From <strong>{formatUsd(room.pricePerNight)}</strong> / night
           </div>
           <p className="detail-policy">
             Check-in {business.checkInTime} · Check-out {business.checkOutTime}
             <br />
             {business.taxText}
           </p>
-          <p className="preview-notice">Book from the best</p>
-          <a href={`mailto:${business.email}`} className="button">
-            Enquire about a stay <span aria-hidden="true">↗</span>
-          </a>
+          <Link
+            href={`/book/room?roomType=${room.slug}&adults=${Math.min(2, room.maxAdults)}`}
+            className="button"
+          >
+            Book this room <span aria-hidden="true">↗</span>
+          </Link>
+          <p className="checkout-help">
+            Questions first?{" "}
+            <a href={`mailto:${business.email}`}>Email us about a stay</a>.
+          </p>
         </div>
       </div>
     </main>

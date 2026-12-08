@@ -65,7 +65,12 @@ export default async function FoodOrderPage({
                 ? "This checkout has expired."
                 : "Your food order."}
         </h1>
-        {mock && <p className="preview-notice">Take your order</p>}
+        {mock && (
+          <p className="preview-notice" role="note">
+            Test order only. No real payment was taken and no food will be
+            prepared or delivered.
+          </p>
+        )}
         <p>
           {paid
             ? "We’ve received your order. Your delivery details are below."

@@ -1,7 +1,11 @@
 export type GatewayStatus =
   "PENDING" | "COMPLETED" | "FAILED" | "INVALID" | "REVERSED";
+export type ProviderName = "PESAPAL" | "PAYSTACK" | "KCB_CYBERSOURCE";
+export type CheckoutCurrency = "KES" | "USD";
+// Amounts are always integer minor units (cents) inside the app. Each adapter
+// converts to whatever its provider expects.
 export type VerifiedPayment = {
-  provider: "PAYSTACK" | "KCB_CYBERSOURCE";
+  provider: ProviderName;
   reference: string;
   status: GatewayStatus;
   amount: number;
@@ -9,21 +13,41 @@ export type VerifiedPayment = {
   description?: string;
   transactionId?: string;
   channel?: string;
+  confirmationCode?: string;
+  paymentAccount?: string;
 };
 export type CheckoutRequest = {
   reference: string;
   email: string;
+  phone?: string;
+  firstName?: string;
+  lastName?: string;
   amount: number;
-  currency: "USD";
+  currency: CheckoutCurrency;
+  description: string;
   callbackUrl: string;
   cancelUrl: string;
 };
-// Future KCB/Cybersource adapter implements the same boundary after onboarding.
+export type PaymentLookup = {
+  merchantReference: string;
+  orderTrackingId: string | null;
+};
 export interface CardGateway {
-  initialize(
-    input: CheckoutRequest,
-  ): Promise<{ reference: string; redirectUrl: string }>;
-  verify(reference: string): Promise<VerifiedPayment>;
+  initialize(input: CheckoutRequest): Promise<{
+    reference: string;
+    redirectUrl: string;
+    orderTrackingId?: string;
+  }>;
+  verify(payment: PaymentLookup): Promise<VerifiedPayment>;
+}
+/** A provider error. `definite` means the provider certainly rejected it. */
+export class PaymentProviderError extends Error {
+  constructor(
+    message: string,
+    public readonly definite = false,
+  ) {
+    super(message);
+  }
 }
 export function publicBaseUrl() {
   const url = new URL(process.env.PUBLIC_BASE_URL ?? "http://localhost:3000");
