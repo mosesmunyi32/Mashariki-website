@@ -36,9 +36,9 @@ sudo usermod -aG docker $USER                 # run docker without sudo (log out
 ## 3. Get the code and create `.env`
 
 ```sh
-sudo mkdir -p /opt/mashariki && sudo chown $USER: /opt/mashariki
-git clone <your repository URL> /opt/mashariki
-cd /opt/mashariki
+sudo mkdir -p /home/moses/Mashariki-website && sudo chown $USER: /home/moses/Mashariki-website
+git clone <your repository URL> /home/moses/Mashariki-website
+cd /home/moses/Mashariki-website
 cp .env.example .env
 chmod 600 .env          # only your user can read the secrets
 nano .env
@@ -66,7 +66,7 @@ You don't need to set `DATABASE_URL`: the compose file builds it from the `POSTG
 ## 4. Build and start
 
 ```sh
-cd /opt/mashariki
+cd /home/moses/Mashariki-website
 docker compose -f deploy/docker-compose.prod.yml --env-file .env up -d --build
 docker compose -f deploy/docker-compose.prod.yml --env-file .env ps     # app "healthy", worker "Up"
 curl -s http://127.0.0.1:3000/api/health                                 # {"status":"ok",...}
@@ -86,7 +86,7 @@ docker compose -f deploy/docker-compose.prod.yml --env-file .env run --rm app np
 
 Run the same command again to reset a forgotten admin password. Add other staff from **/admin → Staff users**.
 
-> Tip: `alias dc='docker compose -f /opt/mashariki/deploy/docker-compose.prod.yml --env-file /opt/mashariki/.env'` shortens the commands below.
+> Tip: `alias dc='docker compose -f /home/moses/Mashariki-website/deploy/docker-compose.prod.yml --env-file /home/moses/Mashariki-website/.env'` shortens the commands below.
 
 ## 5. Nginx and HTTPS
 
@@ -119,13 +119,12 @@ The returned id is stored automatically. The first checkout also registers it if
 ## 7. Nightly backups (14-day retention)
 
 ```sh
-sudo mkdir -p /var/backups/mashariki
-sudo crontab -e
-# add this line (02:30 every night):
-30 2 * * * /opt/mashariki/deploy/backup.sh >> /var/log/mashariki-backup.log 2>&1
+mkdir -p ~/backups/mashariki/nightly
+# 02:30 every night, as moses (in the docker group, so no root needed):
+echo '30 2 * * * moses BACKUP_DIR=/home/moses/backups/mashariki/nightly /home/moses/Mashariki-website/deploy/backup.sh >> /home/moses/backups/mashariki/backup.log 2>&1' | sudo tee /etc/cron.d/mashariki-backup
 ```
 
-Each night `deploy/backup.sh` writes `db-<date>.dump` (pg_dump custom format) and `uploads-<date>.tar.gz` (staff-uploaded photos), and deletes copies older than 14 days. Run it once by hand to test: `sudo /opt/mashariki/deploy/backup.sh`. Copy the backup folder off the server regularly, for example with `rclone` or `rsync` to another machine.
+Each night `deploy/backup.sh` writes `db-<date>.dump` (pg_dump custom format) and `uploads-<date>.tar.gz` (staff-uploaded photos), and deletes copies older than 14 days. Run it once by hand to test: `BACKUP_DIR=~/backups/mashariki/nightly ./deploy/backup.sh`. Copy the backup folder off the server regularly, for example with `rclone` or `rsync` to another machine.
 
 ## 8. Restoring a backup
 
@@ -164,7 +163,7 @@ Sandbox and live bookings are kept apart: each payment records its environment, 
 ## 10. Updating
 
 ```sh
-cd /opt/mashariki
+cd /home/moses/Mashariki-website
 sudo ./deploy/backup.sh                 # safety copy first
 git pull
 dc up -d --build                        # rebuilds, migrates, restarts

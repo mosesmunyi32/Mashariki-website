@@ -1,7 +1,7 @@
 #!/bin/sh
 # Nightly backup: database dump + uploaded photos, kept for 14 days.
-# Install (DEPLOY.md §7):  sudo crontab -e  →
-#   30 2 * * * /opt/mashariki/deploy/backup.sh >> /var/log/mashariki-backup.log 2>&1
+# Install: /etc/cron.d/mashariki-backup (runs as moses, who is in the docker group):
+#   30 2 * * * moses BACKUP_DIR=/home/moses/backups/mashariki/nightly /home/moses/Mashariki-website/deploy/backup.sh >> /home/moses/backups/mashariki/backup.log 2>&1
 set -eu
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/mashariki}"
