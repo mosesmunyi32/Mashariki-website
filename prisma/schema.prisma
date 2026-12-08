@@ -1,0 +1,504 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum BookingType {
+  ROOM
+  EVENT
+  FOOD
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  REFUNDED
+  NEEDS_ATTENTION
+}
+
+enum Session {
+  MORNING
+  AFTERNOON
+  EVENING
+  FULL_DAY
+}
+
+enum PriceType {
+  FLAT
+  PER_GUEST
+}
+
+enum PaymentPurpose {
+  FULL
+  DEPOSIT
+  BALANCE
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  COMPLETED
+  FAILED
+  INVALID
+  REVERSED
+}
+
+enum NotificationType {
+  IPNCHANGE
+  CALLBACKURL
+  RECURRING
+}
+
+enum RefundStatus {
+  REQUESTED
+  ACCEPTED
+  REJECTED
+}
+
+enum ReservationStatus {
+  REQUESTED
+  CONFIRMED
+  DECLINED
+  SEATED
+  NO_SHOW
+  CANCELLED
+}
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  CLOSED
+}
+
+enum ActorType {
+  SYSTEM
+  ADMIN
+  GUEST
+  PESAPAL
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model AdminUser {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  name         String
+  passwordHash String      @map("password_hash")
+  role         Role        @default(STAFF)
+  active       Boolean     @default(true)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastLoginAt  DateTime?   @map("last_login_at") @db.Timestamptz(3)
+  blocks       RoomBlock[]
+  refunds      Refund[]
+
+  @@map("admin_user")
+}
+
+model RoomType {
+  id            String     @id @default(cuid())
+  slug          String     @unique
+  name          String
+  description   String
+  amenities     String[]
+  maxAdults     Int        @map("max_adults")
+  maxChildren   Int        @default(0) @map("max_children")
+  pricePerNight Int        @map("price_per_night")
+  images        String[]
+  active        Boolean    @default(true)
+  sortOrder     Int        @default(0) @map("sort_order")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  rooms         Room[]
+  stays         RoomStay[]
+
+  @@map("room_type")
+}
+
+model Room {
+  id         String      @id @default(cuid())
+  roomTypeId String      @map("room_type_id")
+  name       String      @unique
+  active     Boolean     @default(true)
+  roomType   RoomType    @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+  stays      RoomStay[]
+  blocks     RoomBlock[]
+
+  @@index([roomTypeId, active])
+  @@map("room")
+}
+
+model RoomBlock {
+  id          String    @id @default(cuid())
+  roomId      String    @map("room_id")
+  startDate   DateTime  @map("start_date") @db.Date
+  endDate     DateTime  @map("end_date") @db.Date
+  reason      String
+  createdById String    @map("created_by_id")
+  room        Room      @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  createdBy   AdminUser @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([roomId, startDate, endDate])
+  @@map("room_block")
+}
+
+model Venue {
+  id               String         @id @default(cuid())
+  slug             String         @unique
+  name             String
+  description      String
+  capacitySeated   Int            @map("capacity_seated")
+  capacityStanding Int            @map("capacity_standing")
+  priceMorning     Int?           @map("price_morning")
+  priceAfternoon   Int?           @map("price_afternoon")
+  priceEvening     Int?           @map("price_evening")
+  priceFullDay     Int?           @map("price_full_day")
+  images           String[]
+  active           Boolean        @default(true)
+  sortOrder        Int            @default(0) @map("sort_order")
+  addOns           VenueAddOn[]
+  events           EventDetail[]
+  enquiries        EventEnquiry[]
+
+  @@map("venue")
+}
+
+model AddOn {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String
+  priceType   PriceType    @map("price_type")
+  price       Int
+  active      Boolean      @default(true)
+  venues      VenueAddOn[]
+
+  @@map("add_on")
+}
+
+model VenueAddOn {
+  venueId String @map("venue_id")
+  addOnId String @map("add_on_id")
+  venue   Venue  @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  addOn   AddOn  @relation(fields: [addOnId], references: [id], onDelete: Cascade)
+
+  @@id([venueId, addOnId])
+  @@map("venue_add_on")
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  reference     String        @unique
+  type          BookingType
+  status        BookingStatus @default(PENDING_PAYMENT)
+  firstName     String        @map("first_name")
+  lastName      String        @map("last_name")
+  email         String
+  phone         String
+  country       String        @default("KE")
+  organisation  String?
+  notes         String?
+  subtotal      Int
+  total         Int
+  amountDueNow  Int           @map("amount_due_now")
+  amountPaid    Int           @default(0) @map("amount_paid")
+  currency      String        @default("KES") @db.VarChar(3)
+  holdExpiresAt DateTime?     @map("hold_expires_at") @db.Timestamptz(3)
+  confirmedAt   DateTime?     @map("confirmed_at") @db.Timestamptz(3)
+  cancelledAt   DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  roomStay      RoomStay?
+  foodDelivery  FoodDelivery?
+  eventDetail   EventDetail?
+  payments      Payment[]
+
+  @@index([status, holdExpiresAt])
+  @@index([email, reference])
+  @@map("booking")
+}
+
+model RoomStay {
+  bookingId      String   @id @map("booking_id")
+  roomId         String   @map("room_id")
+  roomTypeId     String   @map("room_type_id")
+  checkIn        DateTime @map("check_in") @db.Date
+  checkOut       DateTime @map("check_out") @db.Date
+  nights         Int
+  adults         Int
+  children       Int      @default(0)
+  nightlyRate    Int      @map("nightly_rate")
+  arrivalTime    String?  @map("arrival_time")
+  holdsInventory Boolean  @default(false) @map("holds_inventory")
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  room           Room     @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  roomType       RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+
+  @@index([roomTypeId, checkIn, checkOut])
+  @@map("room_stay")
+}
+
+model EventDetail {
+  bookingId      String   @id @map("booking_id")
+  venueId        String   @map("venue_id")
+  eventDate      DateTime @map("event_date") @db.Date
+  session        Session
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
+  eventType      String   @map("event_type")
+  guests         Int
+  addOns         Json     @map("add_ons")
+  holdsInventory Boolean  @default(false) @map("holds_inventory")
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Restrict)
+
+  @@index([venueId, eventDate])
+  @@map("event_detail")
+}
+
+model Payment {
+  id                String             @id @default(cuid())
+  bookingId         String             @map("booking_id")
+  merchantReference String             @unique @map("merchant_reference") @db.VarChar(50)
+  orderTrackingId   String?            @unique @map("order_tracking_id")
+  provider          PaymentProvider    @default(PESAPAL)
+  environment       PaymentEnvironment @default(MOCK)
+  purpose           PaymentPurpose
+  amount            Int
+  currency          String             @default("KES") @db.VarChar(3)
+  status            PaymentStatus      @default(INITIATED)
+  paymentMethod     String?            @map("payment_method")
+  confirmationCode  String?            @map("confirmation_code")
+  paymentAccount    String?            @map("payment_account")
+  statusDescription String?            @map("status_description")
+  rawLastStatus     Json?              @map("raw_last_status")
+  redirectUrl       String?            @map("redirect_url")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  completedAt       DateTime?          @map("completed_at") @db.Timestamptz(3)
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refunds           Refund[]
+
+  @@index([bookingId, createdAt])
+  @@index([status, createdAt])
+  @@map("payment")
+}
+
+model PaymentNotification {
+  id                String           @id @default(cuid())
+  orderTrackingId   String           @map("order_tracking_id")
+  merchantReference String           @map("merchant_reference")
+  type              NotificationType
+  rawQuery          Json             @map("raw_query")
+  receivedAt        DateTime         @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt       DateTime?        @map("processed_at") @db.Timestamptz(3)
+  result            String?
+
+  @@index([orderTrackingId, receivedAt])
+  @@map("payment_notification")
+}
+
+model Refund {
+  id              String       @id @default(cuid())
+  paymentId       String       @map("payment_id")
+  amount          Int
+  remarks         String
+  requestedById   String       @map("requested_by_id")
+  status          RefundStatus @default(REQUESTED)
+  pesapalResponse Json?        @map("pesapal_response")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  payment         Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  requestedBy     AdminUser    @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@map("refund")
+}
+
+model TableReservation {
+  id        String            @id @default(cuid())
+  reference String            @unique
+  name      String
+  email     String
+  phone     String
+  date      DateTime          @db.Date
+  time      String
+  partySize Int               @map("party_size")
+  notes     String?
+  status    ReservationStatus @default(REQUESTED)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([date, status])
+  @@map("table_reservation")
+}
+
+model EventEnquiry {
+  id        String        @id @default(cuid())
+  name      String
+  email     String
+  phone     String
+  venueId   String?       @map("venue_id")
+  date      DateTime?     @db.Date
+  guests    Int?
+  details   String
+  status    EnquiryStatus @default(NEW)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  venue     Venue?        @relation(fields: [venueId], references: [id], onDelete: SetNull)
+
+  @@map("event_enquiry")
+}
+
+model MenuCategory {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  sortOrder Int        @default(0) @map("sort_order")
+  active    Boolean    @default(true)
+  items     MenuItem[]
+
+  @@map("menu_category")
+}
+
+model MenuItem {
+  id          String       @id @default(cuid())
+  categoryId  String       @map("category_id")
+  name        String
+  description String
+  price       Int
+  priceUsd    Int?         @map("price_usd")
+  image       String?
+  available   Boolean      @default(true)
+  sortOrder   Int          @default(0) @map("sort_order")
+  category    MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([categoryId, name])
+  @@map("menu_item")
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  subject   String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("contact_message")
+}
+
+model Setting {
+  key   String @id
+  value Json
+
+  @@map("setting")
+}
+
+model AuditLog {
+  id        String    @id @default(cuid())
+  actorType ActorType @map("actor_type")
+  actorId   String?   @map("actor_id")
+  entity    String
+  entityId  String    @map("entity_id")
+  action    String
+  data      Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entity, entityId, createdAt])
+  @@map("audit_log")
+}
+
+model EmailOutbox {
+  testOnly         Boolean     @default(false) @map("test_only")
+  id               String      @id @default(cuid())
+  deduplicationKey String      @unique @map("deduplication_key")
+  to               String[]
+  subject          String
+  html             String
+  text             String
+  status           EmailStatus @default(PENDING)
+  attempts         Int         @default(0)
+  lastError        String?     @map("last_error")
+  nextAttemptAt    DateTime    @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  sentAt           DateTime?   @map("sent_at") @db.Timestamptz(3)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("email_outbox")
+}
+
+enum PaymentProvider {
+  PESAPAL
+  PAYSTACK
+  KCB_CYBERSOURCE
+}
+
+enum DeliveryStatus {
+  AWAITING_PAYMENT
+  RECEIVED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model FoodDelivery {
+  environment         PaymentEnvironment @default(MOCK)
+  bookingId           String             @id @map("booking_id")
+  checkoutKey         String             @unique @map("checkout_key") @db.Uuid
+  area                String
+  address             String
+  landmark            String?
+  deliveryFee         Int                @map("delivery_fee")
+  kesPerUsdHundredths Int?               @map("kes_per_usd_hundredths")
+  items               Json
+  status              DeliveryStatus     @default(AWAITING_PAYMENT)
+  booking             Booking            @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@index([status, area])
+  @@map("food_delivery")
+}
+
+model MockCardPayment {
+  token     String        @id @default(uuid()) @db.Uuid
+  reference String        @unique
+  amount    Int
+  currency  String        @db.VarChar(3)
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("mock_card_payment")
+}
+
+model PaymentWebhook {
+  id          String          @id @default(cuid())
+  provider    PaymentProvider
+  reference   String
+  eventType   String          @map("event_type")
+  receivedAt  DateTime        @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt DateTime?       @map("processed_at") @db.Timestamptz(3)
+  result      String?
+
+  @@index([provider, reference])
+  @@map("payment_webhook")
+}
+
+enum PaymentEnvironment {
+  MOCK
+  TEST
+  LIVE
+}

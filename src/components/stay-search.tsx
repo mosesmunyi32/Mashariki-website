@@ -1,0 +1,48 @@
+import { addDays, nairobiToday } from "@/lib/booking/dates";
+export function StaySearch() {
+  const today = nairobiToday();
+  return (
+    <form action="/rooms" className="stay-search" aria-label="Plan your stay">
+      <div className="search-intro">
+        <span className="eyebrow">MAKE YOURSELF AT HOME</span>
+        <span>Your stay begins here.</span>
+      </div>
+      <label>
+        CHECK IN
+        <input
+          aria-label="Check-in date"
+          name="checkIn"
+          type="date"
+          min={today}
+          max={addDays(today, 365)}
+          defaultValue={today}
+          required
+        />
+      </label>
+      <label>
+        CHECK OUT
+        <input
+          aria-label="Check-out date"
+          name="checkOut"
+          type="date"
+          min={addDays(today, 1)}
+          max={addDays(today, 395)}
+          defaultValue={addDays(today, 1)}
+          required
+        />
+      </label>
+      <label>
+        GUESTS
+        <select name="adults" aria-label="Adults" defaultValue="2">
+          <option value="1">1 adult</option>
+          <option value="2">2 adults</option>
+          <option value="3">3 adults</option>
+          <option value="4">4 adults</option>
+        </select>
+      </label>
+      <button type="submit" className="button">
+        Explore rooms <span aria-hidden="true">↗</span>
+      </button>
+    </form>
+  );
+}

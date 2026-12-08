@@ -1,0 +1,14 @@
+node_modules/
+.next/
+dist/
+.env*
+!.env.example
+src/generated/
+uploads/*
+!uploads/.gitkeep
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+.DS_Store

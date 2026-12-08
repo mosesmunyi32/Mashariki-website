@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+RUN chown node:node /app
+COPY --chown=node:node package.json package-lock.json ./
+USER node
+RUN npm ci
+COPY --chown=node:node . .
+RUN mkdir -p .next uploads src/generated
+EXPOSE 3000
+CMD ["sh", "scripts/dev-entrypoint.sh"]
